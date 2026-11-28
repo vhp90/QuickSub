@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Quicksub · Subtitle studio</title>
+    <link rel="icon" href="/assets/subtitles.svg" />
+    <link rel="stylesheet" href="/studio.css" />
+    <link rel="modulepreload" href="/playback.js" />
+    <script type="module" src="/studio.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span class="brandmark"><img src="/assets/subtitles.svg" alt="" /></span
+        >Quicksub
+      </div>
+      <span class="crumb">Workspace <span>/</span> Studio</span>
+      <a class="history-link" href="/history">Project history</a>
+      <button
+        class="history-button"
+        id="history-toggle"
+        aria-expanded="false"
+        aria-controls="sidebar"
+      >
+        <img src="/assets/history.svg" alt="" />Jobs
+      </button>
+    </header>
+    <div class="shell">
+      <aside id="sidebar">
+        <button id="new" class="new">
+          <img src="/assets/plus.svg" alt="" />New job
+        </button>
+        <div class="history-title">
+          <h2>Job history</h2>
+          <button class="icon" aria-label="Refresh job history" id="refresh">
+            <img src="/assets/refresh.svg" alt="" />
+          </button>
+        </div>
+        <nav id="jobs" aria-label="Job history"></nav>
+      </aside>
+      <main>
+        <div class="heading">
+          <h1>Subtitle studio</h1>
+          <button id="cancel-job" class="export" hidden>Cancel job</button>
+          <button
+            id="delete"
+            class="icon"
+            title="Delete job"
+            aria-label="Delete job"
+            hidden
+          >
+            <img src="/assets/trash.svg" alt="" />
+          </button>
+        </div>
+        <div class="workspace">
+          <section class="source-panel">
+            <div class="panel-title">
+              <img src="/assets/movie.svg" alt="" />
+              <h2>Source media</h2>
+            </div>
+            <div id="monitor" class="monitor">
+              <div class="framing" aria-hidden="true">
+                <i></i><i></i><i></i><i></i>
+              </div>
+              <div class="drop-prompt" id="prompt">
+                <span class="upload-icon"
+                  ><img src="/assets/cloud-upload.svg" alt="" /></span
+                ><strong id="drop-title">Drop video or audio here</strong>
+                <button id="choose" class="choose">Choose file</button>
+              </div>
+              <video id="player" preload="metadata" playsinline hidden></video>
+
+            </div>
+            <audio id="audio-player" preload="metadata" hidden></audio>
+            <audio id="voice-player" preload="none" hidden></audio>
+            <section id="transport" class="transport" aria-label="Audio playback" hidden>
+              <div class="transport-head">
+                <div class="track-choice" role="group" aria-label="Listen to track">
+                  <button id="listen-original" type="button" aria-pressed="true">Original audio</button>
+                  <button id="listen-voice" type="button" aria-pressed="false" hidden>Isolated voice</button>
+                </div>
+                <small id="voice-status" role="status" hidden></small>
+              </div>
+              <div class="transport-time"><span id="elapsed">0:00</span><span id="duration">–:––</span></div>
+              <input id="timeline" type="range" min="0" max="0" value="0" step="0.01" aria-label="Shared audio position" />
+              <div class="transport-actions">
+                <button id="audio-play" class="transport-play" type="button" aria-label="Play"><i aria-hidden="true"></i></button>
+                <button id="replay" type="button" title="Play this track from the last position you selected">↶ &nbsp;Replay from <span id="mark-time">0:00</span></button>
+                <select id="play-speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+              </div>
+            </section>
+            <div class="fileline">
+              <img src="/assets/file-music.svg" alt="" />
+              <div>
+                <strong id="filename">No file selected</strong
+                ><small id="fileinfo">Only audio is uploaded.</small>
+              </div>
+              <button class="link" id="replace" hidden>Change file</button>
+            </div>
+            <input
+              type="file"
+              id="file"
+              accept="audio/*,video/*,.mkv,.flac,.avi,.m4a,.vob,.mts,.m2ts,.caf"
+              hidden
+            />
+          </section>
+          <section class="settings">
+            <div class="panel-title">
+              <img src="/assets/adjustments-horizontal.svg" alt="" />
+              <h2>Generation settings</h2>
+            </div>
+            <div class="settings-inner">
+              <label class="speech-select">Task<select id="task" disabled>
+                <option value="subtitles">Generate subtitles</option>
+                <option value="translate-srt">Translate an SRT file</option>
+                <option value="isolate">Isolate voice</option>
+              </select></label>
+              <label class="speech-select"
+                >Spoken language<select id="speech"></select
+              ></label>
+              <small id="detected" hidden></small>
+              <label class="switch-row"
+                ><span
+                  ><strong>Voice isolation</strong
+                  ><small
+                    >Reduce background noise before transcription.</small
+                  ></span
+                ><input id="isolate" type="checkbox" role="switch"
+              /></label>
+              <label class="speech-select" id="passes-field" hidden>Isolation passes
+                <select id="passes"><option value="1">1 · Model default</option><option value="2">2 passes</option><option value="3">3 passes</option></select>
+                <small>Each extra pass cleans the result again and can soften quieter speech.</small>
+              </label>
+              <label class="switch-row"
+                ><span
+                  ><strong>Translate</strong
+                  ><small>Add a second subtitle track.</small></span
+                ><input id="translate" type="checkbox" role="switch"
+              /></label>
+              <div id="language-options" hidden>
+                <label>Target language<select id="target"></select></label
+                ><label
+                  >Translation source<select id="source">
+                    <option value="auto">Automatic · caption text</option>
+                    <option value="en">English</option>
+                    <option value="zh-cn">Chinese (Simplified)</option>
+                    <option value="zh-tw">Chinese (Traditional)</option>
+                  </select></label
+                ><small>Translations use nearby captions for context.</small>
+              </div>
+              <div class="setting-foot">
+                <small
+                  >Speech recognition supports English and Chinese, including
+                  mixed speech.</small
+                ><button id="generate" class="primary" disabled>
+                  <img src="/assets/player-play.svg" alt="" /><span
+                    >Generate subtitles</span
+                  >
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+        <a id="download-compact" class="export" hidden>Download MP3</a>
+        <a id="download-voice" class="export" hidden>Download isolated WAV</a>
+        <button id="export-video" class="export" hidden>Download video with isolated audio</button>
+        <input id="original-video" type="file" accept="video/*,.mkv,.avi,.mts,.m2ts,.vob" hidden />
+        <a id="saved-video" class="export" hidden>Save cleaned video</a>
+        <div id="status" class="status" role="status" hidden>
+          <strong id="stage"></strong><span id="status-detail"></span
+          ><progress id="progress"></progress>
+        </div>
+        <div id="error" class="error" role="alert" hidden></div>
+        <section class="captions">
+          <div class="caption-head">
+            <div class="panel-title">
+              <img src="/assets/list-details.svg" alt="" />
+              <h2>Captions</h2>
+              <span id="count"></span>
+            </div>
+            <div class="exports">
+              <a id="original" class="export" aria-disabled="true"
+                ><img src="/assets/download.svg" alt="" />Original SRT</a
+              ><a id="translated" class="export" aria-disabled="true"
+                ><img src="/assets/download.svg" alt="" />Translated SRT</a
+              >
+            </div>
+          </div>
+          <div id="cue-tools" hidden>
+            <label><input type="checkbox" id="hide" /> Hide original</label>
+          </div>
+          <div id="rows"></div>
+          <div id="empty" class="empty">
+            <img src="/assets/subtitles.svg" alt="" /><strong
+              >No captions yet</strong
+            ><small>Generated subtitles will appear here.</small>
+          </div>
+          <div id="paging" hidden>
+            <button id="prev" class="icon" aria-label="Previous page">
+              <img src="/assets/chevron-left.svg" alt="" /></button
+            ><span id="page"></span
+            ><button id="next" class="icon" aria-label="Next page">
+              <img src="/assets/chevron-right.svg" alt="" />
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
+    <dialog id="confirm">
+      <h2>Delete this job?</h2>
+      <p>
+        This removes the uploaded media, checkpoints and subtitle tracks from
+        your studio.
+      </p>
+      <div>
+        <button id="keep">Keep job</button
+        ><button class="danger" id="remove">Delete job</button>
+      </div>
+    </dialog>
+  </body>
+</html>

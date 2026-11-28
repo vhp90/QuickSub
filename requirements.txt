@@ -1,0 +1,2 @@
+# Deployment client only. Modal builds the server and model environments.
+modal==1.5.3

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Project history · Quicksub</title>
+    <link rel="stylesheet" href="/studio.css" />
+    <script type="module" src="/history.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span class="brandmark"><img src="/assets/subtitles.svg" alt="" /></span
+        >Quicksub
+      </div>
+      <a class="history-link" href="/">Open studio</a>
+    </header>
+    <main class="library">
+      <div class="heading">
+        <h1>Project history</h1>
+        <a class="export" href="/">New job</a>
+      </div>
+      <label
+        >Find a project<input type="search" id="search" placeholder="File name"
+      /></label>
+      <div class="history-tools">
+        <label><input type="checkbox" id="all" /> Select all</label>
+        <span id="selection"></span>
+        <button class="export" id="delete-selected" disabled>Delete selected</button>
+      </div>
+      <p role="status" id="result"></p>
+      <dialog id="confirm-delete">
+        <h2 id="confirm-title">Delete selected projects?</h2>
+        <p>This permanently deletes their saved media, captions and exports.</p>
+        <div><button class="export" id="cancel" autofocus>Cancel</button>
+        <button class="export" id="confirm">Delete</button></div>
+      </dialog>
+      <p role="status" id="notice"></p>
+      <div id="projects"></div>
+    </main>
+  </body>
+</html>

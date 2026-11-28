@@ -1,0 +1,4 @@
+FFmpeg WebAssembly core from @ffmpeg/core 0.12.10 (single-threaded ESM distribution).
+Package: https://www.npmjs.com/package/@ffmpeg/core/v/0.12.10
+Source and build recipes: https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10
+License: GPL-2.0-or-later. See COPYING.
