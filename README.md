@@ -12,11 +12,11 @@ Video uploads extract the audio track on the device. Keep the tab open until upl
 
 ## Deploy from GitHub
 
-1. Use a Modal workspace with L40S access. In its default environment, create a secret named **quicksub-access** containing **STUDIO_PASSWORD**. This password signs browsers into your studio.
-2. Create a Modal API token for that workspace. In GitHub, open **Settings → Secrets and variables → Actions** and add the repository secrets **MODAL_TOKEN_ID** and **MODAL_TOKEN_SECRET**.
-3. Push to **main**, or open **Actions → Deploy QuickSub → Run workflow** on main. The first build downloads the model weights. Open the web function URL printed by the deploy step and sign in.
+1. In GitHub, open **Settings → Secrets and variables → Actions** and save **STUDIO_PASSWORD** once. The workflow creates the password secret in each new Modal workspace and preserves an existing workspace password.
+2. Choose a workspace with L40S access. Save its API token as **MODAL_TOKEN_ID** and **MODAL_TOKEN_SECRET** in the same repository secrets. GitHub reuses these credentials for every deployment.
+3. Push to **main**, or open **Actions â†’ Deploy QuickSub â†’ Run workflow** on main. The first build downloads the model weights. Open the web function URL printed by the deploy step and sign in.
 
-Subsequent pushes update the named app in place. To move deployment to a different workspace, repeat steps 1 and 2 for the destination and run the workflow. The new workspace has its own URL and volumes. Existing project history stays in the original workspace. [Modal continuous deployment](https://modal.com/docs/guide/continuous-deployment)
+Subsequent pushes update the named app in place. To move deployment to a different workspace, update only the two token secrets for the destination and run the workflow. The new workspace has its own URL and volumes. Existing project history stays in the original workspace. [Modal continuous deployment](https://modal.com/docs/guide/continuous-deployment)
 
 ## Processing and storage
 

@@ -26,4 +26,14 @@ jobs:
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-        run: python -m modal deploy modal_app.py
+          STUDIO_PASSWORD: ${{ secrets.STUDIO_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import os
+          import modal
+          password = os.environ["STUDIO_PASSWORD"]
+          if not password:
+              raise SystemExit("Set the STUDIO_PASSWORD repository secret before deploying.")
+          modal.Secret.objects.create("quicksub-access", {"STUDIO_PASSWORD": password}, allow_existing=True)
+          PY
+          python -m modal deploy modal_app.py
