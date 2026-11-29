@@ -1,6 +1,6 @@
 import re
 
-from .config import LANGUAGES
+from .config import CRISPER_SOURCES, LANGUAGES
 
 HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 REPETITION = re.compile(
@@ -9,13 +9,23 @@ REPETITION = re.compile(
 
 
 def route(text, target, source="auto"):
-    if target not in LANGUAGES or source not in ("auto", "en", "zh-cn", "zh-tw"):
+    if target not in LANGUAGES or (source != "auto" and source not in CRISPER_SOURCES):
         raise ValueError("Unsupported language")
     if source == "auto":
         source = "zh-cn" if HAN.search(text) else "en"
     if source == target:
         return []
     return [f"{source}-{target}"]
+
+
+def cue_source(cue, source):
+    return cue.get("speechLanguage", "auto") if source == "auto" else source
+
+
+def needs_translation(cue, target, source):
+    if cue.get("imported") and source == "auto":
+        return True
+    return bool(route(cue["text"], target, cue_source(cue, source)))
 
 
 def owned_segments(timestamps, available, preferred, rate):

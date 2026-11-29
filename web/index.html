@@ -116,10 +116,18 @@
                 <option value="translate-srt">Translate an SRT file</option>
                 <option value="isolate">Isolate voice</option>
               </select></label>
+              <label class="speech-select">Transcription model<select id="asr-model">
+                <option value="firered">FireRedASR2-AED (default)</option>
+                <option value="crisper">CrisperWhisper 2.0 large</option>
+              </select></label>
               <label class="speech-select"
                 >Spoken language<select id="speech"></select
               ></label>
               <small id="detected" hidden></small>
+              <label class="speech-select" hidden>Transcript style<select id="crisper-mode">
+                <option value="intended">Intended · readable subtitles</option>
+                <option value="verbatim">Verbatim · as spoken</option>
+              </select><small id="style-hint"></small></label>
               <label class="switch-row"
                 ><span
                   ><strong>Voice isolation</strong
@@ -150,7 +158,7 @@
                 ><small>Translations use nearby captions for context.</small>
               </div>
               <div class="setting-foot">
-                <small
+                <small id="speech-hint"
                   >Speech recognition supports English and Chinese, including
                   mixed speech.</small
                 ><button id="generate" class="primary" disabled>

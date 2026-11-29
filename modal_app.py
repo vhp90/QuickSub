@@ -5,7 +5,7 @@ from pathlib import Path
 
 import modal
 
-from studio.config import FIRERED_CODE, INWORLD_CODE, WEIGHTS
+from studio.config import CRISPER_CODE, FIRERED_CODE, INWORLD_CODE, WEIGHTS
 
 app = modal.App("quicksub-studio")
 uploads = modal.Volume.from_name("quicksub-uploads", create_if_missing=True)
@@ -66,6 +66,29 @@ cpu_image = add_weights(cpu_base, "lid").add_local_python_source("studio")
 gpu_image = inference_image("cu128", ["asr", "isolation", "translation"]).add_local_python_source(
     "studio"
 )
+crisper_base = (
+    base.apt_install("git", "libsndfile1")
+    .pip_install("torch==2.10.0", index_url="https://download.pytorch.org/whl/cu128")
+    .pip_install(f"crisperwhisper[transformers] @ git+https://github.com/nyrahealth/CrisperWhisper.git@{CRISPER_CODE}",
+                 "transformers==4.57.6")
+)
+crisper_image = add_weights(crisper_base, "crisper").add_local_python_source("studio")
+
+
+@app.cls(image=crisper_image, gpu="L40S", max_containers=1, scaledown_window=75,
+         timeout=1800, memory=16384)
+class CrisperInference:
+    @modal.enter()
+    def setup(self):
+        from studio.crisper import load_model
+
+        self.model = load_model()
+
+    @modal.method()
+    def recognize(self, pcm, language, mode, probe):
+        from studio.crisper import recognize
+
+        return recognize(self.model, pcm, language, mode, probe)
 
 
 @app.cls(
@@ -143,6 +166,7 @@ def process(job, target, source, token):
         work.commit,
         lambda: process.spawn(job, target, source, token).object_id,
         reload_work=work.reload,
+        crisper_gpu=CrisperInference() if job.get("asrModel") == "crisper" else None,
     )
     try:
         write_json(pipeline.progress_file.with_suffix(".call.json"), modal.current_function_call_id())

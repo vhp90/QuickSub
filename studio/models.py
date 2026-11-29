@@ -5,8 +5,8 @@ from functools import cached_property
 
 import numpy as np
 
-from .captions import route
-from .config import CONTEXT_CUES, CONTEXT_GAP_MS, LANGUAGES, MODELS, SPEECH_RATE
+from .captions import cue_source, needs_translation
+from .config import CRISPER_SOURCES, CONTEXT_CUES, CONTEXT_GAP_MS, LANGUAGES, MODELS, SPEECH_RATE
 
 
 def subtitle_line(value, unit, target):
@@ -92,7 +92,7 @@ class Models:
             if cue.get("completedTranslation"):
                 result[i] = cue["completedTranslation"]
                 continue
-            if not (cue.get("imported") and source == "auto") and not route(text, target, source):
+            if not needs_translation(cue, target, source):
                 continue
             previous, following = [], []
             pos = i + len(before)
@@ -104,7 +104,7 @@ class Models:
                 if timeline[j]["start"] - timeline[j - 1]["end"] > CONTEXT_GAP_MS:
                     break
                 following.append(timeline[j]["text"])
-            repeat = re.fullmatch(r"(.*?)(.{2,24}?)(?:\2){4,}", text, flags=re.DOTALL)
+            repeat = None if cue.get("transcriptMode") else re.fullmatch(r"(.*?)(.{2,24}?)(?:\2){4,}", text, flags=re.DOTALL)
             units = (
                 [(text, 1)]
                 if not repeat
@@ -124,7 +124,15 @@ class Models:
                     f"2. 【注意】前后文仅用于理解指代和词义，请勿翻译前后文：{context}\n"
                     "只输出本句译文，不要有任何额外说明。"
                 )
-                if target == "en" and re.search(r"[\u3400-\u9fff]", unit):
+                if cue.get("speechLanguage"):
+                    spoken = CRISPER_SOURCES[cue_source(cue, source)]
+                    style = ("Preserve audible repetitions, hesitations and bracketed vocal events. "
+                             if cue["transcriptMode"] == "verbatim" else "")
+                    prompt = (f"Translate this {spoken} subtitle into {LANGUAGES[target]}. "
+                              f"Preserve tone, explicit wording, negation and fragments. {style}"
+                              f"Use nearby lines only for context: {context}\n"
+                              f"Return only the translation of this cue:\n{unit}")
+                elif target == "en" and re.search(r"[\u3400-\u9fff]", unit):
                     prompt = (
                         "请把标出的对白译成英语。按口语实际发音和语法理解原句；如果是粤语，留意口语借字、"
                         "粗口谐音和否定祈使句。用地道英语直接译出粗口和侮辱，保留施受关系。"
@@ -141,8 +149,12 @@ class Models:
                 if value is None:
                     # Repeated ASR syllables can drive greedy decoding into a loop.
                     # Simplify only the recovery prompt, preserving the original track.
-                    spoken = re.sub(r"([\u3400-\u9fff])\1{2,}", r"\1", unit)
+                    spoken = (unit if cues[i].get("speechLanguage") else
+                              re.sub(r"([\u3400-\u9fff])\1{2,}", r"\1", unit))
                     simple = f"Translate this spoken subtitle into {LANGUAGES[target]}. Keep its tone and explicit wording. Output one translation.\n{spoken}"
+                    if cues[i].get("speechLanguage"):
+                        label = CRISPER_SOURCES[cue_source(cues[i], source)]
+                        simple = f"Source language: {label}. Preserve repetitions and vocal events if present.\n{simple}"
                     answer = self.translate_batch([[{"role": "user", "content": simple}]])[0]
                     value = subtitle_line(answer, spoken, target)
                 if value is None:

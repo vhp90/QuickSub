@@ -358,7 +358,25 @@ class Lifecycle(unittest.TestCase):
                         ).status_code,
                         422,
                     )
-                    job = client.post("/api/jobs", json={"size": 5, "name": "test.mov"}).json()
+                    base = {"size": 5, "name": "test.mov"}
+                    for settings in ({"asrModel": "unknown"}, {"crisperMode": "verbatim"},
+                                     {"asrModel": "crisper", "speech": "mixed"},
+                                     {"asrModel": "crisper", "task": "isolate"}):
+                        self.assertEqual(client.post("/api/jobs", json=base | settings).status_code, 422)
+                    cw = client.post("/api/jobs", json=base | {"asrModel": "crisper", "speech": "hi",
+                                                              "source": "hi", "target": "en"}).json()
+                    self.assertEqual((cw["speech"], cw["crisperMode"]), ("hi", "intended"))
+                    cw_path = "/api/jobs/" + cw["id"]
+                    cw_track = root / "work" / cw["id"] / "tr-hi-en"
+                    write_json(cw_track / "index.json", {"count": 1, "pages": 1})
+                    (cw_track / "track.srt").write_text("Hindi to English")
+                    detail = client.get(cw_path).json()
+                    self.assertEqual(detail["asrModel"], "crisper")
+                    self.assertEqual(detail["tracks"], [{"source": "hi", "target": "en"}])
+                    self.assertEqual(client.get(cw_path + "/export/translated?source=hi&target=en").text,
+                                     "Hindi to English")
+                    job = client.post("/api/jobs", json=base).json()
+                    self.assertEqual(job["asrModel"], "firered")
                     path = "/api/jobs/" + job["id"]
                     self.assertEqual(client.post(path + "/start").status_code, 409)
                     for i, body in [(0, b"abc"), (0, b"abc"), (1, b"de")]:

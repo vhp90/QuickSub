@@ -1,7 +1,7 @@
 import time
 from functools import cached_property, lru_cache
 
-from .captions import aligned_cues, owned_segments, route, srt_entry
+from .captions import aligned_cues, needs_translation, owned_segments, srt_entry
 from .config import BLOCK_SECONDS, CONTEXT_CUES, MODELS, PAGE_SIZE, SPEECH_RATE, UPLOADS, WORK
 from .media import extract, isolation_bounds, read_samples
 from .storage import UploadReader, read_json, write_bytes, write_json
@@ -24,13 +24,14 @@ def identify_speech(utterances):
 
 
 class Pipeline:
-    def __init__(self, job, target, source, token, gpu, commit, handoff, *, reload_work=None):
+    def __init__(self, job, target, source, token, gpu, commit, handoff, *, reload_work=None, crisper_gpu=None):
         self.job = job
         self.target = target
         self.source = source
         self.root = WORK / job["id"]
         self.progress_file = self.root / "runs" / f"{token}.json"
         self.gpu = gpu
+        self.crisper_gpu = crisper_gpu
         self.reload_work = reload_work
         self.commit = commit
         self.handoff = handoff
@@ -220,38 +221,74 @@ class Pipeline:
             pcm = read_samples(folder, rate, start, min(total, start + (BLOCK_SECONDS + 24) * rate))
             timestamps = self.speech_timestamps(pcm)
             spans, consumed = owned_segments(timestamps, len(pcm), BLOCK_SECONDS * rate, rate)
-            cues = []
-            length_order = sorted(spans, key=lambda pair: pair[1] - pair[0])
-            if spans and self.job.get("speech") == "auto" and observations is None:
-                self.report("Identifying spoken language", start / rate, total / rate)
-                observations = self.sample_languages(pcm, length_order, folder, start, total, silent)
-                write_json(language_path, {"observations": observations})
-                self.commit()
-            if spans and observations:
-                labels = [r["label"].lower().split()[0] for r in observations]
-                if (
-                    len(labels) >= 2
-                    and len(set(labels)) == 1
-                    and labels[0] not in ("en", "zh")
-                    and all(r["confidence"] >= 0.95 for r in observations)
-                ):
-                    raise ValueError(
-                        f"Speech samples identified as {labels[0]}. FireRed AED supports English and Chinese. If the detector is mistaken, select the recording language manually in a new job."
-                    )
-            if length_order:
-                results = self.infer(self.gpu.recognize, [pcm[a:b].tobytes() for a, b in length_order])
-                for (a, b), result in zip(length_order, results, strict=True):
-                    aligned = aligned_cues(
-                        result, round((start + a) * 1000 / rate), round((start + b) * 1000 / rate)
-                    )
-                    for cue in aligned:
-                        cue["utteranceConfidence"] = result["confidence"]
-                    cues.extend(aligned)
-            cues.sort(key=lambda cue: cue["start"])
+            if self.job.get("asrModel") == "crisper":
+                cues, observations = self.crisper_window(pcm, spans, start, total, observations, language_path)
+            else:
+                cues, observations = self.firered_window(
+                    pcm, spans, start, total, observations, language_path, folder, silent)
             start += consumed
             write_json(checkpoint, {"next": start, "cues": cues})
             self.report("Transcribing speech", start / rate, total / rate)
         return True
+
+    def crisper_window(self, pcm, spans, start, total, observations, language_path):
+        if not spans:
+            return [], observations
+        rate = SPEECH_RATE
+        left, right = spans[0][0], spans[-1][1]
+        language = self.job["speech"]
+        probe = None
+        if language == "auto":
+            if observations:
+                language = observations[0]["label"]
+            else:
+                a, b = max(spans, key=lambda span: span[1] - span[0])
+                probe = (a - left, b - left)
+        self.report("Transcribing with CrisperWhisper", start / rate, total / rate)
+        # Keep pauses and adjacent phrases together. Nyra owns the internal
+        # overlapping decoder windows, QuickSub owns the resumable outer block.
+        cues, detected = self.crisper_gpu.recognize.remote(
+            pcm[left:right].tobytes(), language, self.job["crisperMode"], probe)
+        if detected:
+            observations = [{**detected, "startMs": round((start + left + probe[0]) * 1000 / rate)}]
+            write_json(language_path, {"observations": observations})
+        offset = round((start + left) * 1000 / rate)
+        for cue in cues:
+            cue["start"] += offset
+            cue["end"] += offset
+        return cues, observations
+
+    def firered_window(self, pcm, spans, start, total, observations, language_path, folder, silent):
+        rate = SPEECH_RATE
+        cues = []
+        length_order = sorted(spans, key=lambda pair: pair[1] - pair[0])
+        if spans and self.job.get("speech") == "auto" and observations is None:
+            self.report("Identifying spoken language", start / rate, total / rate)
+            observations = self.sample_languages(pcm, length_order, folder, start, total, silent)
+            write_json(language_path, {"observations": observations})
+            self.commit()
+        if spans and observations:
+            labels = [r["label"].lower().split()[0] for r in observations]
+            if (
+                len(labels) >= 2
+                and len(set(labels)) == 1
+                and labels[0] not in ("en", "zh")
+                and all(r["confidence"] >= 0.95 for r in observations)
+            ):
+                raise ValueError(
+                    f"Speech samples identified as {labels[0]}. FireRed AED supports English and Chinese. If the detector is mistaken, select the recording language manually in a new job."
+                )
+        if length_order:
+            results = self.infer(self.gpu.recognize, [pcm[a:b].tobytes() for a, b in length_order])
+            for (a, b), result in zip(length_order, results, strict=True):
+                aligned = aligned_cues(
+                    result, round((start + a) * 1000 / rate), round((start + b) * 1000 / rate)
+                )
+                for cue in aligned:
+                    cue["utteranceConfidence"] = result["confidence"]
+                cues.extend(aligned)
+        cues.sort(key=lambda cue: cue["start"])
+        return cues, observations
 
     def publish_original(self, folder, cues):
         folder.mkdir(parents=True, exist_ok=True)
@@ -291,7 +328,7 @@ class Pipeline:
                     for cue, text in zip(cues, saved, strict=True):
                         cue["completedTranslation"] = text
                 texts = [cue["text"] for cue in cues]
-                if not any(c.get("imported") and self.source == "auto" or route(c["text"], self.target, self.source) for c in cues):
+                if not any(needs_translation(c, self.target, self.source) for c in cues):
                     write_json(path, texts)
                     continue
                 before = read_json(original / f"{page - 1}.json")[-CONTEXT_CUES:] if page else []

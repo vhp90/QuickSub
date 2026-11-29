@@ -192,11 +192,33 @@ function clearMedia() {
   state.file = null;
   state.previewFailed = false;
 }
+const legacySourceOptions = [...$("source").options].map(option => [option.value, option.text]);
+function usesCrisper() {
+  return $("task").value === "subtitles" && $("asr-model").value === "crisper";
+}
+function updateModelLanguages() {
+  if (!state.config) return;
+  const crisper = usesCrisper();
+  const languages = state.config.crisperLanguages;
+  const byName = ([, a], [, b]) => a.localeCompare(b);
+  const speech = crisper
+    ? [["auto", "Detect automatically"], ...Object.entries(languages).sort(byName)]
+    : Object.entries(state.config.speechLanguages);
+  const sources = crisper
+    ? [["auto", "Use transcription language"], ...Object.entries({...languages, ...state.config.languages}).sort(byName)]
+    : legacySourceOptions;
+  for (const [id, choices] of [["speech", speech], ["source", sources]]) {
+    $(id).replaceChildren(...choices.map(([code, name]) => new Option(name, code)));
+  }
+}
 function reset(openingId = "") {
   clearTimeout(timer);
   state.view++;
   state.job = null;
   $("task").value = "subtitles";
+  $("asr-model").value = "firered";
+  $("crisper-mode").value = "intended";
+  updateModelLanguages();
   state.opening = openingId;
   state.page = 0;
   state.loaded = "";
@@ -230,6 +252,9 @@ function setJob(job, options = false) {
   }
   if (options) {
     $("task").value = job.task || "subtitles";
+    $("asr-model").value = job.asrModel || "firered";
+    $("crisper-mode").value = job.crisperMode || "intended";
+    updateModelLanguages();
     $("speech").value = job.speech || "auto";
     $("isolate").checked = job.isolate;
     $("passes").value = String(job.isolationPasses || 1);
@@ -289,9 +314,18 @@ function render() {
   $("task").disabled = !state.config || !!j || locked;
   $("file").accept = srt ? ".srt" : mediaAccept;
   $("speech").closest("label").hidden = task !== "subtitles";
+  $("asr-model").closest("label").hidden = task !== "subtitles";
+  $("asr-model").disabled = $("crisper-mode").disabled = $("task").disabled;
+  $("crisper-mode").closest("label").hidden = !usesCrisper();
+  $("style-hint").textContent = $("crisper-mode").value === "verbatim"
+    ? "Keep fillers, false starts and vocal events in the source used for translation."
+    : "Format numbers and omit hesitations in the source used for translation.";
   $("isolate").closest("label").hidden = task !== "subtitles";
   $("translate").closest("label").hidden = task !== "subtitles";
-  document.querySelector(".setting-foot small").hidden = task !== "subtitles";
+  $("speech-hint").hidden = task !== "subtitles";
+  $("speech-hint").textContent = usesCrisper()
+    ? "Auto detects one spoken language for this recording."
+    : "Speech recognition supports English and Chinese, including mixed speech.";
   document.querySelector(".captions").hidden = isolateOnly;
   $("download-voice").hidden = !j?.isolatedReady;
   const videoSource = j?.indexedAudio || (j?.audioName && j.audioName !== j.name) ||
@@ -586,7 +620,10 @@ async function generate() {
             json: {
               name: state.file.name,
               task: $("task").value,
-              speech: $("speech").value,
+              ...($("task").value === "subtitles" ? {
+                asrModel: $("asr-model").value, speech: $("speech").value,
+                ...(usesCrisper() ? {crisperMode: $("crisper-mode").value} : {}),
+              } : {}),
               size: audio.file.size,
               sourceBytes: state.file.size,
               indexedAudio: Boolean(audio.indexed),
@@ -715,6 +752,7 @@ listen("export-video", "click", () => {
 });
 listen("original-video", "change", () => exportCleanVideo($("original-video").files[0]));
 listen("task", "change", () => {
+  updateModelLanguages();
   const wantsSrt = $("task").value === "translate-srt";
   if (state.file && wantsSrt !== state.file.name.toLowerCase().endsWith(".srt")) {
     clearMedia();
@@ -725,11 +763,16 @@ listen("task", "change", () => {
   showError("");
   render();
 });
+listen("asr-model", "change", () => {
+  updateModelLanguages();
+  render();
+});
+listen("crisper-mode", "change", render);
 listen("translate", "change", render);
 listen("speech", "change", () => {
   const speech = $("speech").value;
   $("source").value =
-    speech === "en" ? "en" : speech.startsWith("zh") ? "zh-cn" : "auto";
+    usesCrisper() ? "auto" : speech === "en" ? "en" : speech.startsWith("zh") ? "zh-cn" : "auto";
   render();
 });
 listen("target", "change", render);
@@ -782,8 +825,7 @@ window.addEventListener("hashchange", () => {
 });
 async function configure() {
   state.config = await api("config");
-  for (const [code, name] of Object.entries(state.config.speechLanguages))
-    $("speech").add(new Option(name, code));
+  updateModelLanguages();
   for (const [code, name] of Object.entries(state.config.languages))
     $("target").add(new Option(name, code));
   $("target").value = "en";

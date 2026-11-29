@@ -24,7 +24,8 @@ from fastapi.security.utils import get_authorization_scheme_param
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .config import BLOCK_SECONDS, LANGUAGES, PAGE_SIZE, PART_BYTES, SPEECH_LANGUAGES, UPLOADS, WORK
+from .config import (BLOCK_SECONDS, CRISPER_LANGUAGES, CRISPER_SOURCES, LANGUAGES, LEGACY_SOURCES,
+                     PAGE_SIZE, PART_BYTES, SPEECH_LANGUAGES, UPLOADS, WORK)
 from .session import COOKIE, expires_at, remember
 from .storage import UploadReader, read_json, write_bytes, write_json
 
@@ -41,6 +42,8 @@ class NewJob(BaseModel):
     isolate: bool = False
     isolationPasses: int = Field(default=1, ge=1, le=3)
     speech: str = "auto"
+    asrModel: Literal["firered", "crisper"] = "firered"
+    crisperMode: Literal["intended", "verbatim"] | None = None
     target: str | None = None
     source: str = "auto"
 
@@ -54,10 +57,9 @@ class Login(BaseModel):
     password: str = Field(max_length=512)
 
 
-def check_languages(source, target):
-    if source not in ("auto", "en", "zh-cn", "zh-tw") or (
-        target is not None and target not in LANGUAGES
-    ):
+def check_languages(source, target, model="firered"):
+    sources = CRISPER_SOURCES if model == "crisper" else LEGACY_SOURCES
+    if (source != "auto" and source not in sources) or (target is not None and target not in LANGUAGES):
         raise HTTPException(422, "Choose a supported language.")
 
 
@@ -203,8 +205,9 @@ def make_app(uploads, work, spawn, call_state, assets=Path("/opt/studio"), *, ca
         translation = read_json(active_index) if active_index and active_index.is_file() else None
         translated = translation is not None
         tracks = []
+        sources = ("auto", *CRISPER_SOURCES) if job.get("asrModel") == "crisper" else LEGACY_SOURCES
         for marker in sorted(root.glob("tr-*/index.json")):
-            for source in ("zh-cn", "zh-tw", "auto", "en"):
+            for source in sources:
                 prefix = f"tr-{source}-"
                 target = marker.parent.name.removeprefix(prefix)
                 if marker.parent.name.startswith(prefix) and target in LANGUAGES:
@@ -273,6 +276,7 @@ def make_app(uploads, work, spawn, call_state, assets=Path("/opt/studio"), *, ca
         return {
             "languages": LANGUAGES,
             "speechLanguages": SPEECH_LANGUAGES,
+            "crisperLanguages": CRISPER_LANGUAGES,
             "partBytes": PART_BYTES,
             "pageSize": PAGE_SIZE,
         }
@@ -300,9 +304,15 @@ def make_app(uploads, work, spawn, call_state, assets=Path("/opt/studio"), *, ca
             body.isolate, body.target = True, None
         elif body.task == "translate-srt":
             body.isolate = False
-        check_languages(body.source, body.target)
-        if body.speech not in SPEECH_LANGUAGES:
-            raise HTTPException(422, "Unsupported FireRed speech language.")
+        if body.asrModel == "crisper":
+            if body.task != "subtitles":
+                raise HTTPException(422, "Choose a transcription model only for subtitle generation.")
+            if body.speech != "auto" and body.speech not in CRISPER_LANGUAGES:
+                raise HTTPException(422, "Unsupported CrisperWhisper speech language.")
+            body.crisperMode = body.crisperMode or "intended"
+        elif body.crisperMode is not None or body.speech not in SPEECH_LANGUAGES:
+            raise HTTPException(422, "Unsupported FireRed transcription settings.")
+        check_languages(body.source, body.target, body.asrModel)
         async with lock:
             job = dict(**body.model_dump(), id=str(uuid4()), created=time.time(), nativeIsolation=body.isolate)
             await save(job)
@@ -379,10 +389,10 @@ def make_app(uploads, work, spawn, call_state, assets=Path("/opt/studio"), *, ca
 
     @api.post("/api/jobs/{job_id}/translate")
     async def translate(job_id: UUID, body: Translation):
-        check_languages(body.source, body.target)
         async with lock:
             await work.reload.aio()
             job = meta(job_id)
+            check_languages(body.source, body.target, job.get("asrModel"))
             current = await status(job)
             if not current["original"] or current["progress"]["stage"] not in ("Complete", "Failed", "Cancelled"):
                 raise HTTPException(409, "Wait for the current operation to finish.")
@@ -560,7 +570,7 @@ def make_app(uploads, work, spawn, call_state, assets=Path("/opt/studio"), *, ca
             await work.reload.aio()
             job = meta(job_id)
             if target is not None and kind == "translated":
-                check_languages(source, target)
+                check_languages(source, target, job.get("asrModel"))
                 job.update(target=target, source=source)
             folder = WORK / str(job_id) / "original" if kind == "original" else track(job)
             if kind not in ("original", "translated") or not (folder / "index.json").exists():
